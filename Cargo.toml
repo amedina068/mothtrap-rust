@@ -1,0 +1,148 @@
+[package]
+name = "mothtrap"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+description = "The Rust SDK of Mothtrap, the self-hosted error tracker"
+repository = "https://github.com/amedina068/mothtrap-rust"
+documentation = "https://docs.rs/mothtrap"
+readme = "README.md"
+keywords = ["mothtrap", "error-tracking", "errors", "panic", "monitoring"]
+categories = ["development-tools::debugging", "web-programming"]
+# The files of the crate on crates.io. The tests, the contract drivers and the
+# CI files stay in the repo only.
+include = ["/src/", "/build.rs", "/README.md", "/CHANGELOG.md", "/LICENSE"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[lints.rust]
+unsafe_code = "forbid"
+unsafe_op_in_unsafe_fn = "deny"
+non_ascii_idents = "deny"
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+redundant_imports = "warn"
+redundant_lifetimes = "warn"
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+elided_lifetimes_in_paths = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(docsrs)"] }
+
+# The lints of mothtrap-cli, with the same levels.
+[lints.clippy]
+correctness = { level = "deny", priority = -1 }
+suspicious = { level = "warn", priority = -1 }
+style = { level = "warn", priority = -1 }
+complexity = { level = "warn", priority = -1 }
+perf = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+similar_names = "allow"
+map_unwrap_or = "allow"
+single_match_else = "allow"
+too_many_lines = "allow"
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_sign_loss = "allow"
+cast_precision_loss = "allow"
+redundant_clone = "warn"
+needless_collect = "warn"
+or_fun_call = "warn"
+significant_drop_in_scrutinee = "warn"
+collection_is_never_read = "warn"
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+assert_is_empty = "allow"
+items_after_statements = "allow"
+print_stdout = "warn"
+print_stderr = "warn"
+exit = "warn"
+mem_forget = "warn"
+get_unwrap = "warn"
+indexing_slicing = "warn"
+let_underscore_future = "warn"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+clone_on_ref_ptr = "warn"
+str_to_string = "warn"
+infinite_loop = "warn"
+self_named_module_files = "warn"
+iter_over_hash_type = "warn"
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"
+wildcard_dependencies = "warn"
+negative_feature_names = "warn"
+redundant_feature_names = "warn"
+
+[features]
+default = []
+# A `Layer` for `tracing`: an ERROR event becomes an event, and INFO and higher become breadcrumbs.
+tracing = ["dep:tracing-core", "dep:tracing-subscriber"]
+# The same for the `log` crate. It wraps the logger of the app.
+log = ["dep:log"]
+# A `Layer` and a `Service` for `http` requests.
+tower = ["dep:bytes", "dep:http", "dep:http-body", "dep:pin-project-lite", "dep:tower-layer", "dep:tower-service"]
+# The route template and the client address of an `axum` app.
+axum = ["tower", "dep:axum"]
+# `capture_anyhow`, with the backtrace of the error.
+anyhow = ["dep:anyhow"]
+
+[dependencies]
+backtrace = "0.3.75"
+flate2 = "1"
+hostname = "0.4"
+regex = "1"
+# The crypto provider that rustls and ureq use by default. rustls deprecated its `ring` provider in 0.23.48.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+# Do not turn on `preserve_order`: it changes the maps of the app through feature unification.
+serde_json = "1"
+ureq = { version = "3", default-features = false, features = ["platform-verifier", "rustls-no-provider"] }
+uuid = { version = "1", features = ["v4"] }
+
+anyhow = { version = "1", optional = true }
+axum = { version = "0.8", default-features = false, features = ["matched-path", "original-uri", "tokio"], optional = true }
+bytes = { version = "1", optional = true }
+http = { version = "1", optional = true }
+http-body = { version = "1", optional = true }
+log = { version = "0.4", features = ["kv_std", "std"], optional = true }
+pin-project-lite = { version = "0.2", optional = true }
+tower-layer = { version = "0.3", optional = true }
+tower-service = { version = "0.3", optional = true }
+tracing-core = { version = "0.1", optional = true }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"], optional = true }
+
+[dev-dependencies]
+anyhow = "1"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+http = "1"
+http-body-util = "0.1"
+log = { version = "0.4", features = ["kv_std"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tower = { version = "0.5", features = ["util"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["fmt"] }
+
+# This test needs the `main` thread of a process.
+[[test]]
+name = "main_thread"
+harness = false
+
+# The tests of the scrubber run the regular expressions many times.
+[profile.dev.package]
+aho-corasick = { opt-level = 3 }
+memchr = { opt-level = 3 }
+regex = { opt-level = 3 }
+regex-automata = { opt-level = 3 }
+regex-syntax = { opt-level = 3 }

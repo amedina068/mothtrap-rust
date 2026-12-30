@@ -1,0 +1,8 @@
+/target
+/contract/drivers/*/target/
+/contract/results/
+/.mothtrap-protocol/
+*.log
+.DS_Store
+.idea/
+.vscode/

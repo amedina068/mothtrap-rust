@@ -1,0 +1,12 @@
+# The Clippy config of the SDK, adapted from mothtrap-cli.
+# The MSRV comes from rust-version in Cargo.toml, so this file does not set msrv.
+
+# The tests can stop at the first failure and print.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-print-in-tests = true
+
+# ".." keeps the default list of Clippy.
+doc-valid-idents = ["..", "GitHub", "Mothtrap", "OpenAPI", "PowerShell"]

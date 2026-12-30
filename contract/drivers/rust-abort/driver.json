@@ -1,0 +1,9 @@
+{
+  "name": "rust-abort",
+  "kind": "server",
+  "description": "The program of rust-plain with `panic = \"abort\"`, so the panic hook sends the event.",
+  "setup": [["cargo", "build", "--locked", "--quiet", "--profile", "abort", "--manifest-path", "contract/drivers/rust-plain/Cargo.toml"]],
+  "command": ["cargo", "run", "--locked", "--quiet", "--profile", "abort", "--manifest-path", "contract/drivers/rust-plain/Cargo.toml", "--"],
+  "scenarios": ["exception_basic", "handled_exception", "sdk_never_throws"],
+  "capabilities": ["uncaught_exit"]
+}

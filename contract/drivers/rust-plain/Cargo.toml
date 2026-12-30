@@ -1,0 +1,22 @@
+[package]
+name = "rust-plain"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "The contract driver of the Rust SDK"
+
+# The driver is not a part of the crate, so the crate has no more dependencies.
+[workspace]
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+log = { version = "0.4", features = ["kv_std"] }
+mothtrap = { path = "../../..", features = ["axum", "log", "tracing"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
+
+# The driver `rust-abort` runs the same program with this profile.
+[profile.abort]
+inherits = "dev"
+panic = "abort"

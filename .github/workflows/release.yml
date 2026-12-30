@@ -1,0 +1,137 @@
+# Releases the crate mothtrap from a tag vX.Y.Z on main.
+# docs/RELEASING.md describes the steps.
+#
+# The publish job uses crates.io trusted publishing (OIDC), so the repo has no
+# crates.io token. It runs only when the repository variable
+# CRATES_PUBLISH_READY is "true", and the environment crates-io can require an
+# approval.
+#
+# The trusted publisher on crates.io is the repo amedina068/mothtrap-rust, the
+# workflow release.yml and the environment crates-io.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # ci.yml and rust-toolchain.toml have the same version.
+  RUST_TOOLCHAIN: "1.100.1"
+
+jobs:
+  version:
+    name: The version matches the tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # The tag name comes from a push. Validate it before any other use.
+      - name: Read and validate the tag
+        id: tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'
+          if [[ ! "$TAG" =~ $pattern ]]; then
+            echo "::error::The tag is not vX.Y.Z or vX.Y.Z-suffix."
+            exit 1
+          fi
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Make sure that the tag is on main
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$SHA" origin/main
+
+      - name: Make sure that Cargo.toml and the CHANGELOG have the version of the tag
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: scripts/check-versions.sh "$VERSION"
+
+  ci:
+    name: CI
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  contract:
+    name: Contract
+    needs: version
+    uses: ./.github/workflows/contract.yml
+
+  publish:
+    name: Publish to crates.io
+    needs: [version, ci, contract]
+    if: vars.CRATES_PUBLISH_READY == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: crates-io
+      url: https://crates.io/crates/mothtrap
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # There is no build cache in this job, so no other job can change what it publishes.
+      - name: Install the toolchain
+        run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+
+      # A second run of the workflow does not fail on a published version.
+      - name: Find the version on crates.io
+        id: published
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          status=$(curl -sS -o /dev/null -w '%{http_code}' \
+            -A 'mothtrap-rust release workflow (https://github.com/amedina068/mothtrap-rust)' \
+            "https://crates.io/api/v1/crates/mothtrap/$VERSION")
+          case "$status" in
+            200)
+              echo "mothtrap $VERSION is already on crates.io. The job publishes nothing."
+              echo "exists=true" >> "$GITHUB_OUTPUT"
+              ;;
+            404)
+              echo "exists=false" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::error::crates.io answered $status."
+              exit 1
+              ;;
+          esac
+
+      # The build scripts of the dependencies run here, before the job has a token.
+      - name: Build the package
+        if: steps.published.outputs.exists == 'false'
+        run: cargo publish --dry-run --locked
+
+      - name: Get a crates.io token with trusted publishing
+        id: auth
+        if: steps.published.outputs.exists == 'false'
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
+      - name: Publish the crate
+        if: steps.published.outputs.exists == 'false'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked --no-verify

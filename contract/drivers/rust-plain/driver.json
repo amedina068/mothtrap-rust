@@ -1,0 +1,19 @@
+{
+  "name": "rust-plain",
+  "kind": "server",
+  "description": "A Rust program and an axum app with the mothtrap crate.",
+  "setup": [["cargo", "build", "--locked", "--quiet", "--manifest-path", "contract/drivers/rust-plain/Cargo.toml"]],
+  "command": ["cargo", "run", "--locked", "--quiet", "--manifest-path", "contract/drivers/rust-plain/Cargo.toml", "--"],
+  "scenarios": [
+    "exception_basic", "handled_exception", "frame_names", "exception_chain", "message_template",
+    "log_levels", "release_environment", "user_default", "user_opt_in", "request_allow_list",
+    "pii_server_scrub", "breadcrumbs_context", "fingerprint_override", "dedupe", "batching", "gzip",
+    "idempotent_retry", "retry_5xx", "retry_after", "retry_limit", "rate_limit", "unsupported_type",
+    "unsupported_type_legacy_header", "protocol_header", "invalid_key", "too_large", "payload_budget",
+    "queue_job", "log_no_double", "sdk_never_throws"
+  ],
+  "capabilities": [
+    "exception_source", "in_app_rule", "outage_pause", "background_queue", "uncaught_exit",
+    "concurrent_scopes", "source_context", "host_context", "queue_bound"
+  ]
+}
