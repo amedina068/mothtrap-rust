@@ -1161,10 +1161,12 @@ mod tests {
     /// The rules for a login have no count of their reads, so this test measures the time.
     #[test]
     fn the_time_does_not_grow_faster_than_the_text() {
-        let cost = |text: &str| {
+        // The test reads the small text 8 times. So a linear rule needs the same time for the two, and a quadratic
+        // rule needs 8 times as much for the large one. The other tests then slow down the two in the same way.
+        let cost = |text: &str, times: usize| {
             let once = || {
                 let start = Instant::now();
-                read(text);
+                (0..times).for_each(|_| read(text));
                 start.elapsed()
             };
             once().min(once()).min(once())
@@ -1173,8 +1175,7 @@ mod tests {
             for end in ["", "@", "/@", "@a:1"] {
                 let text = |length: usize| format!("{}{end}", part.repeat(length / part.len()));
                 let (small, large) = (text(2_000), text(16_000));
-                // A linear rule takes 8 times as long, and a quadratic rule takes 64 times as long.
-                let is_linear = (0..10).any(|_| cost(&large) < 24 * cost(&small) + Duration::from_millis(2));
+                let is_linear = (0..10).any(|_| cost(&large, 1) < 3 * cost(&small, 8) + Duration::from_millis(2));
                 assert!(is_linear, "{part:?} {end:?}");
             }
         }

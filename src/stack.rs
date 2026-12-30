@@ -3,6 +3,7 @@
 //! The thread of the app reads only the addresses. The thread of the SDK finds the names and the lines, because the
 //! first search can read all the debug data of the program.
 
+use std::borrow::Cow;
 use std::fmt;
 
 use crate::event::Frame;
@@ -305,13 +306,15 @@ pub(crate) fn is_in(module: &str, parent: &str) -> bool {
 /// | `shop::orders::Cart::total` | `shop::orders` | `Cart::total` |
 /// | `<shop::orders::Cart as shop::Price>::total` | `shop::orders` | `<Cart as Price>::total` |
 /// | `<alloc::vec::Vec<T> as shop::Total>::total` | `shop` | `<Vec as Total>::total` |
+/// | `shop::orders::checkout::async_fn$0` (Windows) | `shop::orders` | `checkout` |
+/// | `shop::orders::impl$2::total` (Windows) | `shop::orders` | `total` |
 fn split(name: &str) -> (Option<String>, String) {
-    let name = without_generics(name);
+    let name = without_windows_marks(without_generics(&without_enum_mark(name)));
     let mut parts = segments(&name);
     if parts.len() > 1 && parts.last().is_some_and(|part| is_hash(part)) {
         parts.pop();
     }
-    while parts.len() > 1 && parts.last().is_some_and(|part| is_closure(part)) {
+    while parts.len() > 1 && parts.last().is_some_and(|part| is_body(part)) {
         parts.pop();
     }
     let Some((first, rest)) = parts.split_first() else {
@@ -417,9 +420,56 @@ fn without_generics(name: &str) -> String {
     if depth == 0 { out } else { name.to_owned() }
 }
 
+/// On Windows, the name of a method of an enum is `enum2$<core::option::Option<u32> >::unwrap`.
+fn without_enum_mark(name: &str) -> Cow<'_, str> {
+    let inner = name.strip_prefix("enum2$<").and_then(|rest| split_top(rest, ">"));
+    inner.map_or(Cow::Borrowed(name), |(kind, rest)| {
+        Cow::Owned(format!("{}{rest}", kind.trim_end()))
+    })
+}
+
+/// Gives a name of Windows the form of the other systems: `pay::closure$0` becomes `pay::{closure#0}`. The number of
+/// `impl$2` changes when a person adds a type, and it tells nothing, so this part goes away.
+fn without_windows_marks(name: String) -> String {
+    if !name.contains('$') {
+        return name;
+    }
+    let plain = |part: &str| match part.split_once('$') {
+        Some(("impl", number)) if is_number(number) => None,
+        Some((word, number)) if is_number(number) => Some(format!("{{{word}#{number}}}")),
+        _ => Some(part.to_owned()),
+    };
+    segments(&name)
+        .into_iter()
+        .filter_map(plain)
+        .collect::<Vec<_>>()
+        .join("::")
+}
+
+fn is_number(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// The names that the compiler gives to code with no name. The code belongs to the function around it.
+const BODIES: [&str; 11] = [
+    "closure",
+    "async_fn",
+    "async_block",
+    "async_closure",
+    "gen_fn",
+    "gen_block",
+    "gen_closure",
+    "async_gen_fn",
+    "async_gen_block",
+    "async_gen_closure",
+    "coroutine",
+];
+
 /// `{{closure}}`, or `{closure#0}` in the new form.
-fn is_closure(part: &str) -> bool {
-    part.starts_with('{') && part.trim_start_matches('{').starts_with("closure")
+fn is_body(part: &str) -> bool {
+    let word = part.trim_start_matches('{');
+    let word = word.split(['#', '}']).next().unwrap_or(word);
+    part.starts_with('{') && BODIES.contains(&word)
 }
 
 /// The hash at the end of a name in the old form: `h0123456789abcdef`.
@@ -503,6 +553,35 @@ mod tests {
                 "<Cart as Price>::total",
             ),
             ("shop::orders::_::run", "shop::orders::_", "run"),
+            ("shop::orders::pay::{async_fn#0}", "shop::orders", "pay"),
+            (
+                "shop::orders::pay::{async_fn#0}::{async_block#1}",
+                "shop::orders",
+                "pay",
+            ),
+            // The names of Windows.
+            ("shop::orders::Cart::add<u8>", "shop::orders", "Cart::add"),
+            ("shop::orders::checkout::closure$0", "shop::orders", "checkout"),
+            ("shop::orders::pay::async_fn$0", "shop::orders", "pay"),
+            ("shop::orders::pay::async_fn$0::async_block$0", "shop::orders", "pay"),
+            ("shop::orders::impl$2::total", "shop::orders", "total"),
+            ("shop::orders::impl$1::add::closure$0<u8>", "shop::orders", "add"),
+            ("std::rt::lang_start::closure$0<tuple$<> >", "std::rt", "lang_start"),
+            (
+                "core::ops::function::FnOnce::call_once<void (*)(),tuple$<> >",
+                "core::ops::function",
+                "FnOnce::call_once",
+            ),
+            (
+                "enum2$<core::option::Option<ref$<str$> > >::unwrap",
+                "core::option",
+                "Option::unwrap",
+            ),
+            (
+                "enum2$<core::result::Result<u32,enum2$<shop::Fault> > >::expect<u32>",
+                "core::result",
+                "Result::expect",
+            ),
             ("shop::main", "shop", "main"),
         ] {
             assert_eq!(split(name), (Some(module.to_owned()), function.to_owned()), "{name}");
