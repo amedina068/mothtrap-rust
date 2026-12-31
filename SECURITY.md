@@ -25,6 +25,6 @@ One person maintains this project, so answers are not immediate. The maintainer 
 
 - The key goes only into the `Authorization` header, never into the URL or a log line. The SDK needs `https://` for a public host, and it never follows a redirect.
 - The `Debug` output of the options does not show the key.
-- By default, the SDK sends no cookies, no `Authorization` header and no request body. It finds no user itself.
+- By default, the SDK sends no cookies, no `Authorization` header and no request body. It finds no user itself, but the events of a request have the IP address of the client.
 - The scrubber removes secrets before the event leaves the app. See [Privacy](docs/privacy.md).
 - The SDK has no `unsafe` code. CI checks the licenses, the sources and the advisories of the dependencies with `cargo deny`.
