@@ -1163,7 +1163,8 @@ mod tests {
     fn the_time_does_not_grow_faster_than_the_text() {
         // The test reads the small text 8 times. So a linear rule needs the same time for the two, and a quadratic
         // rule needs 8 times as much for the large one. Another program can stop a measurement, but it cannot make
-        // one faster. So the test keeps the fastest time of each text, and measures again until the limit.
+        // one faster. So the test keeps the fastest time of each text. It measures 3 times or more, because one slow
+        // time of the small text can hide a quadratic rule.
         let time = |text: &str, times: usize| {
             let start = Instant::now();
             (0..times).for_each(|_| read(text));
@@ -1172,11 +1173,12 @@ mod tests {
         let is_linear = |small: &str, large: &str| {
             let start = Instant::now();
             let (mut fastest_small, mut fastest_large) = (Duration::MAX, Duration::MAX);
-            while start.elapsed() < Duration::from_secs(20) {
+            for round in 1.. {
                 fastest_small = fastest_small.min(time(small, 8));
                 fastest_large = fastest_large.min(time(large, 1));
-                if fastest_large < 3 * fastest_small + Duration::from_millis(2) {
-                    return true;
+                let is_fast = fastest_large < 3 * fastest_small + Duration::from_millis(2);
+                if round >= 3 && (is_fast || start.elapsed() > Duration::from_secs(20)) {
+                    return is_fast;
                 }
             }
             false
