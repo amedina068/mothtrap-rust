@@ -275,7 +275,7 @@ For a job in a worker thread, use `with_isolated_scope`.
 
 ### The end of the process
 
-The drop of the guard sends the queued events and waits 2 seconds at most (`shutdown_timeout`). Some ends of a process drop no guard:
+The drop of the guard sends the queued events and waits 2 seconds at most for the send (`shutdown_timeout`). While the SDK prepares the events, it waits 3 seconds more at most. Some ends of a process drop no guard:
 
 - `std::process::exit` and a signal such as `SIGTERM`. Call `mothtrap::close(timeout)` before the exit, or in your signal handler.
 - `panic = "abort"`. Then the panic hook sends the events before the process ends.
@@ -341,7 +341,7 @@ The client belongs to the process, and `cargo test` runs the tests of one file a
 | `in_app_exclude` | none | Module or path prefixes of the frames that are not in your app. It wins over `in_app_include`. |
 | `project_root` | the folder of the build | Frame paths are relative to this folder. |
 | `panic_hook` | `true` | Installs a panic hook that sends each panic and then calls the hook from before. |
-| `shutdown_timeout` | 2 seconds | The longest wait of the guard to send the queued events. |
+| `shutdown_timeout` | 2 seconds | The longest wait of the guard to send the queued events. While the SDK prepares them, the guard waits 3 seconds more at most. With `Duration::ZERO`, the guard never waits. |
 | `timeout` | 5 seconds | The time limit of one request. The maximum is 10. |
 | `max_retries` | `3` | The retries of one batch. |
 | `max_retry_wait` | 10 seconds | The longest `Retry-After` before a retry. For a longer time, the SDK drops the batch. |
@@ -431,7 +431,7 @@ The SDK writes its problems to stderr with the prefix `[mothtrap]`. To send the 
 | "The URL must start with https://" | Use `https://`, or an [internal host](#https-and-internal-hosts). |
 | `rate_limited`, or "The server ... limits the events" | Raise the limit of the key, or lower `sample_rate`. |
 | "The send to ... failed" | Read the cause in the line. The SDK sends again after the pause. |
-| "The SDK stopped before it sent ..." | Read the cause in the line. If the server is slow, or if a short program stops immediately after its first error, raise `shutdown_timeout`. |
+| "The SDK stopped before it sent ..." | Read the cause in the line. If the server is slow, or if the first stack trace of a large program takes more than 3 seconds, raise `shutdown_timeout`. |
 | "The queue of the SDK is full" | Lower `sample_rate`, or raise `max_queue_size` or `max_queue_bytes`. |
 | The SDK sends nothing at all | Write `let _mothtrap = mothtrap::init(...)`. With `let _ = ...`, the SDK stops at once. |
 | An event is missing | Set `MOTHTRAP_DEBUG=1`, and read the cause. |

@@ -4,6 +4,10 @@ All notable changes to the `mothtrap` crate are in this file. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- At the end of a process, the guard and the panic hook wait 3 seconds more at most while the SDK prepares the events. The first stack trace of a process can take 2 seconds, so a short program can lose its event. The time for the send stays 2 seconds (`shutdown_timeout`). With `Duration::ZERO`, there is still no wait. `flush` and `close` do not change.
+
 ## [0.1.0] - 2026-12-29
 
 The first release. It uses protocol 1.4 and needs Rust 1.88 or later.

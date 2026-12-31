@@ -55,6 +55,6 @@ fn capture(info: &PanicHookInfo<'_>) {
     client.capture_panic(text, Capture::new(&scope, level, mechanism, place));
     if aborts {
         // No guard runs. With an unwind, the guard of `init` waits for the send.
-        client.flush(client.options().shutdown_timeout);
+        client.flush(client.wait_at_the_end());
     }
 }

@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 pub(crate) use http::Http;
 pub(crate) use sender::{Integrations, Sender};
 pub(crate) use state::State;
-pub(crate) use worker::{Job, Output, Worker};
+pub(crate) use worker::{Job, Output, Wait, Worker};
 
 use crate::event::{Event, EventId};
 use crate::lock;

@@ -420,6 +420,9 @@ impl Options {
     }
 
     /// The longest time that the drop of the guard waits to send the queued events. The default is 2 seconds.
+    ///
+    /// The time starts when the events are ready. While the SDK prepares them, the guard waits 3 seconds more at
+    /// most. With `Duration::ZERO`, the guard never waits. With `panic = "abort"`, the panic hook has the same limits.
     pub fn shutdown_timeout(mut self, timeout: Duration) -> Self {
         self.shutdown_timeout = timeout;
         self
@@ -582,6 +585,7 @@ mod tests {
         assert!(options.is_enabled() && !options.is_debug() && options.scrub && options.send_user_ip);
         assert_eq!(options.max_breadcrumbs, 50);
         assert_eq!(options.timeout, Duration::from_secs(5));
+        assert_eq!(options.shutdown_timeout, Duration::from_secs(2));
     }
 
     #[test]
