@@ -32,7 +32,7 @@ If the server asks for a longer wait, the longer wait applies. The start of a pa
 
 ## The end of the process
 
-The drop of the guard waits for `shutdown_timeout` at most. During a pause, it does not wait. If events are left, the SDK writes one line:
+The drop of the guard waits for `shutdown_timeout` at most. The default is 5 seconds. The wait ends when the queue is empty, so an app with no queued event does not wait. During a pause, it does not wait. If your platform stops a process after less time, set a lower `shutdown_timeout`. If events are left, the SDK writes one line:
 
 ```text
 [mothtrap] The SDK stopped before it sent 3 events to errors.example.com. The cause is a timeout. The SDK does not send them later.

@@ -286,6 +286,39 @@ fn the_drop_of_the_guard_sends_the_events() {
     assert!(mothtrap::capture_message("After the guard", Level::Error).is_none());
 }
 
+#[test]
+fn the_guard_waits_for_a_slow_server_by_default() {
+    let _one = one_at_a_time();
+    let server = Server::start([Answer::accepted().after(Duration::from_secs(3))]);
+    let lines = Lines::default();
+    let guard = mothtrap::init(server.options().logger(lines.writer()));
+    assert!(mothtrap::capture_message("Last", Level::Error).is_some());
+    drop(guard);
+    // The SDK writes a line when it stops before the answer.
+    assert!(lines.all().is_empty(), "{:?}", lines.all());
+}
+
+#[test]
+fn the_wait_of_the_guard_has_a_limit_by_default() {
+    let _one = one_at_a_time();
+    let server = Server::start([Answer::accepted().after(LONG)]);
+    let lines = Lines::default();
+    // The request can take 10 seconds, so only the limit of the guard ends the wait.
+    let options = server.options().timeout(Duration::from_secs(10));
+    let guard = mothtrap::init(options.logger(lines.writer()));
+    assert!(mothtrap::capture_message("Last", Level::Error).is_some());
+    let start = Instant::now();
+    drop(guard);
+    let time = start.elapsed();
+    assert!(time >= Duration::from_secs(5), "{time:?}");
+    assert!(time < Duration::from_secs(9), "{time:?}");
+    assert!(
+        lines.all()[0].contains("stopped before it sent 1 event"),
+        "{:?}",
+        lines.all()
+    );
+}
+
 /// The key must not go to a log, also when a request fails.
 #[test]
 fn the_key_never_shows() {

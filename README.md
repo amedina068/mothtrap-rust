@@ -275,7 +275,7 @@ For a job in a worker thread, use `with_isolated_scope`.
 
 ### The end of the process
 
-The drop of the guard sends the queued events and waits 2 seconds at most (`shutdown_timeout`). Some ends of a process drop no guard:
+The drop of the guard sends the queued events and waits 5 seconds at most (`shutdown_timeout`). It does not wait when the queue is empty. Some ends of a process drop no guard:
 
 - `std::process::exit` and a signal such as `SIGTERM`. Call `mothtrap::close(timeout)` before the exit, or in your signal handler.
 - `panic = "abort"`. Then the panic hook sends the events before the process ends.
@@ -341,7 +341,7 @@ The client belongs to the process, and `cargo test` runs the tests of one file a
 | `in_app_exclude` | none | Module or path prefixes of the frames that are not in your app. It wins over `in_app_include`. |
 | `project_root` | the folder of the build | Frame paths are relative to this folder. |
 | `panic_hook` | `true` | Installs a panic hook that sends each panic and then calls the hook from before. |
-| `shutdown_timeout` | 2 seconds | The longest wait of the guard to send the queued events. |
+| `shutdown_timeout` | 5 seconds | The longest wait of the guard to send the queued events. With `Duration::ZERO`, the guard never waits, and queued events are lost. |
 | `timeout` | 5 seconds | The time limit of one request. The maximum is 10. |
 | `max_retries` | `3` | The retries of one batch. |
 | `max_retry_wait` | 10 seconds | The longest `Retry-After` before a retry. For a longer time, the SDK drops the batch. |
