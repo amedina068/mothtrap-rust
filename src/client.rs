@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::error::Error;
 use std::io;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -19,7 +19,7 @@ use crate::rules::Rules;
 use crate::scope::{Place, Scope};
 use crate::scrub::{FILTERED, Scrubber};
 use crate::stack::Stack;
-use crate::transport::{Http, Integrations, Job, Output, Sender, State, Worker};
+use crate::transport::{Http, Integrations, Job, Output, Sender, State, Wait, Worker};
 use crate::value::{self, MARGIN, SHORT_DEPTH};
 use crate::{lock, random, url};
 
@@ -452,14 +452,19 @@ impl Client {
     }
 
     /// Sends the queued events now. Returns false when the time is over.
-    pub(crate) fn flush(&self, timeout: Duration) -> bool {
+    pub(crate) fn flush(&self, wait: Wait) -> bool {
         // The thread of the SDK cannot wait for itself, for example in `before_send`.
-        !is_busy() && self.worker.as_ref().is_none_or(|worker| worker.flush(timeout))
+        !is_busy() && self.worker.as_ref().is_none_or(|worker| worker.flush(wait))
     }
 
     /// Sends the queued events, then stops the client.
-    pub(crate) fn close(&self, timeout: Duration) -> bool {
-        !is_busy() && self.worker.as_ref().is_none_or(|worker| worker.close(timeout))
+    pub(crate) fn close(&self, wait: Wait) -> bool {
+        !is_busy() && self.worker.as_ref().is_none_or(|worker| worker.close(wait))
+    }
+
+    /// The wait of the guard and of the panic hook.
+    pub(crate) fn wait_at_the_end(&self) -> Wait {
+        Wait::at_the_end(self.options.shutdown_timeout)
     }
 }
 
@@ -527,6 +532,8 @@ fn json_size(event: &Event) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use serde_json::json;
 
     use super::*;
@@ -569,7 +576,7 @@ mod tests {
         client.add_breadcrumb(&scope, Breadcrumb::new("a"));
         let error = io::Error::other("full");
         let id = capture(&client, &scope, &error, 3).unwrap();
-        assert!(client.flush(LONG));
+        assert!(client.flush(Wait::exact(LONG)));
         assert_eq!(transport.ids(), [id]);
         assert_eq!((client.last_event_id(), scope.last_event_id()), (Some(id), Some(id)));
         let event = transport.events().remove(0);
@@ -591,12 +598,12 @@ mod tests {
                 assert_eq!(repeat, None);
                 break (scope, error);
             }
-            assert!(client.flush(LONG));
+            assert!(client.flush(Wait::exact(LONG)));
             transport.clear();
         };
         assert!(capture(&client, &scope, &error, 3).is_some(), "a loop");
         assert!(capture(&client, &Scope::new(), &error, 9).is_some(), "another request");
-        assert!(client.flush(LONG));
+        assert!(client.flush(Wait::exact(LONG)));
         assert_eq!(transport.events().len(), 3);
     }
 
@@ -701,7 +708,7 @@ mod tests {
             let client = Client::new(options.with_env(&|_| None));
             assert!(!client.is_enabled());
             assert!(message(&client, &Scope::new(), "a", Level::Error).is_none());
-            assert!(client.flush(LONG) && client.close(LONG));
+            assert!(client.flush(Wait::exact(LONG)) && client.close(Wait::exact(LONG)));
             let lines = lock(&lines);
             assert!(
                 lines.len() == 1 && lines[0].contains(text) && !lines[0].contains("secret"),
@@ -710,12 +717,27 @@ mod tests {
         }
     }
 
+    /// The panic hook uses this wait with `panic = "abort"`.
+    #[test]
+    fn a_flush_at_the_end_waits_more_while_the_sdk_prepares_the_event() {
+        let slow = |event| {
+            std::thread::sleep(Duration::from_millis(1500));
+            Some(event)
+        };
+        let options = Options::new().shutdown_timeout(Duration::from_millis(500));
+        let (client, transport) = client(options.before_send(slow));
+        assert!(message(&client, &Scope::new(), "a", Level::Error).is_some());
+        assert!(!client.flush(Wait::exact(Duration::from_millis(500))));
+        assert!(client.flush(client.wait_at_the_end()));
+        assert_eq!(transport.events().len(), 1);
+    }
+
     #[test]
     fn a_closed_client_takes_no_event() {
         let (client, transport) = client(Options::new());
         let scope = Scope::new();
         assert!(message(&client, &scope, "a", Level::Error).is_some());
-        assert!(client.close(LONG));
+        assert!(client.close(Wait::exact(LONG)));
         assert!(message(&client, &scope, "b", Level::Error).is_none());
         assert_eq!(transport.events().len(), 1);
     }
@@ -725,6 +747,6 @@ mod tests {
         let (client, _) = client(Options::new());
         let id = guarded(|| message(&client, &Scope::new(), "a", Level::Error));
         assert_eq!(id, Some(None));
-        assert_eq!(guarded(|| client.flush(LONG)), Some(false));
+        assert_eq!(guarded(|| client.flush(Wait::exact(LONG))), Some(false));
     }
 }

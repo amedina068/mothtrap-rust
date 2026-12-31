@@ -5,10 +5,11 @@
 mod common;
 
 use std::io::Read as _;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use common::{Answer, KEY, LONG, Lines, Server, one_at_a_time};
-use mothtrap::{Level, Options, json};
+use mothtrap::{Guard, Level, Options, json};
 
 fn send(text: &str) -> bool {
     let id = mothtrap::capture_message(text, Level::Error);
@@ -152,11 +153,11 @@ fn an_outage_starts_a_pause_and_the_first_send_after_it_is_a_probe() {
     if start.elapsed() < Duration::from_millis(500) {
         assert_eq!(server.received().len(), 4);
     }
-    std::thread::sleep(Duration::from_millis(1100));
+    thread::sleep(Duration::from_millis(1100));
     send("outage probe");
     // The probe has no retry, and it starts a new pause.
     assert_eq!(server.received().len(), 5);
-    std::thread::sleep(Duration::from_millis(1100));
+    thread::sleep(Duration::from_millis(1100));
     assert!(send("outage back 1"));
     assert!(send("outage back 2"));
     let messages: Vec<_> = server
@@ -286,37 +287,71 @@ fn the_drop_of_the_guard_sends_the_events() {
     assert!(mothtrap::capture_message("After the guard", Level::Error).is_none());
 }
 
-#[test]
-fn the_guard_waits_for_a_slow_server_by_default() {
-    let _one = one_at_a_time();
-    let server = Server::start([Answer::accepted().after(Duration::from_secs(3))]);
-    let lines = Lines::default();
-    let guard = mothtrap::init(server.options().logger(lines.writer()));
+/// Options whose events take a time to prepare, as the first stack trace of a large program does.
+fn slow_to_prepare(server: &Server, time: Duration) -> Options {
+    server.options().before_send(move |event| {
+        thread::sleep(time);
+        Some(event)
+    })
+}
+
+/// Captures one event. Returns the time that the end of the SDK takes.
+fn time_of_the_end(options: Options, end: impl FnOnce(Guard)) -> Duration {
+    let guard = mothtrap::init(options);
     assert!(mothtrap::capture_message("Last", Level::Error).is_some());
-    drop(guard);
+    let start = Instant::now();
+    end(guard);
+    start.elapsed()
+}
+
+#[test]
+fn the_guard_waits_more_while_the_sdk_prepares_the_event() {
+    let _one = one_at_a_time();
+    let server = Server::start([Answer::accepted().after(Duration::from_secs(1))]);
+    let lines = Lines::default();
+    let options = slow_to_prepare(&server, Duration::from_millis(2500)).logger(lines.writer());
+    // The event is ready after 2.5 seconds, and the answer comes 1 second later.
+    time_of_the_end(options, drop);
+    assert_eq!(server.received().len(), 1);
     // The SDK writes a line when it stops before the answer.
     assert!(lines.all().is_empty(), "{:?}", lines.all());
 }
 
 #[test]
-fn the_wait_of_the_guard_has_a_limit_by_default() {
+fn the_guard_waits_2_seconds_for_a_server_that_does_not_answer() {
     let _one = one_at_a_time();
     let server = Server::start([Answer::accepted().after(LONG)]);
-    let lines = Lines::default();
-    // The request can take 10 seconds, so only the limit of the guard ends the wait.
-    let options = server.options().timeout(Duration::from_secs(10));
-    let guard = mothtrap::init(options.logger(lines.writer()));
-    assert!(mothtrap::capture_message("Last", Level::Error).is_some());
-    let start = Instant::now();
-    drop(guard);
-    let time = start.elapsed();
+    let time = time_of_the_end(server.options(), drop);
+    assert!(time >= Duration::from_secs(2), "{time:?}");
+    assert!(time < Duration::from_secs(4), "{time:?}");
+}
+
+#[test]
+fn the_guard_waits_5_seconds_at_most() {
+    let _one = one_at_a_time();
+    let server = Server::start([]);
+    let time = time_of_the_end(slow_to_prepare(&server, Duration::from_secs(9)), drop);
     assert!(time >= Duration::from_secs(5), "{time:?}");
-    assert!(time < Duration::from_secs(9), "{time:?}");
-    assert!(
-        lines.all()[0].contains("stopped before it sent 1 event"),
-        "{:?}",
-        lines.all()
-    );
+    assert!(time < Duration::from_secs(8), "{time:?}");
+}
+
+#[test]
+fn a_time_of_the_app_is_exact() {
+    let _one = one_at_a_time();
+    let server = Server::start([]);
+    let short = Duration::from_millis(200);
+    let options = |timeout| slow_to_prepare(&server, Duration::from_secs(3)).shutdown_timeout(timeout);
+    let no_wait = time_of_the_end(options(Duration::ZERO), drop);
+    let close = time_of_the_end(options(LONG), |_guard| {
+        assert!(!mothtrap::close(short));
+    });
+    let flush = time_of_the_end(options(Duration::ZERO), |_guard| {
+        assert!(!mothtrap::flush(short));
+    });
+    assert!(no_wait < Duration::from_secs(2), "{no_wait:?}");
+    for time in [close, flush] {
+        assert!(time >= short && time < Duration::from_secs(2), "{time:?}");
+    }
 }
 
 /// The key must not go to a log, also when a request fails.

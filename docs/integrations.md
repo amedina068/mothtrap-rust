@@ -10,7 +10,7 @@ Each integration has a Cargo feature. All the features are off by default.
 |---|---|---|
 | In the `main` thread | `fatal` | At the drop of the guard. |
 | In another thread, or in a task with a scope | `error` | From the thread of the SDK. The panic does not wait. |
-| With `panic = "abort"` | `fatal` | In the hook, before the process ends. It waits for `shutdown_timeout` at most. |
+| With `panic = "abort"` | `fatal` | In the hook, before the process ends. It has the same [limits](sending.md#the-end-of-the-process) as the guard. |
 
 - If your app installs its own hook, install it before `init`. A later hook replaces the hook of the SDK, unless it calls the hook from before.
 - The hook also runs for a panic that your code catches with `catch_unwind`. To send no panic, set `panic_hook(false)`.

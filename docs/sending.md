@@ -32,15 +32,15 @@ If the server asks for a longer wait, the longer wait applies. The start of a pa
 
 ## The end of the process
 
-The drop of the guard waits for `shutdown_timeout` at most. The default is 5 seconds. The wait ends when the queue is empty, so an app with no queued event does not wait. During a pause, it does not wait. If your platform stops a process after less time, set a lower `shutdown_timeout`. If events are left, the SDK writes one line:
+The drop of the guard waits for `shutdown_timeout` at most. The default is 2 seconds. The time starts when the events are ready. While the SDK prepares the events, the guard waits 3 seconds more at most. So the longest wait is 5 seconds by default. The wait ends when the queue is empty. With `Duration::ZERO`, or during a pause, the guard does not wait. If events are left, the SDK writes one line:
 
 ```text
 [mothtrap] The SDK stopped before it sent 3 events to errors.example.com. The cause is a timeout. The SDK does not send them later.
 ```
 
-`std::process::exit` drops no guard. Call `mothtrap::close(timeout)` before it.
+`std::process::exit` drops no guard. Call `mothtrap::close(timeout)` before it. The time of `close` and of `flush` includes all the work of the SDK, and the SDK adds no time to it.
 
-The first stack trace of a process is slow, because the SDK reads the debug information of the program from the disk. For a debug build of 100 MB, this took 0.5 to 2 seconds on a busy computer. The work runs on the thread of the SDK, so the app does not wait for it. If a short program stops immediately after its first error, raise `shutdown_timeout`.
+The first stack trace of a process is slow, because the SDK reads the debug information of the program from the disk. For a debug build of 100 MB, this took 0.5 to 2 seconds on a busy computer. The work runs on the thread of the SDK, so the app does not wait for it. At the end of the process, the guard waits 3 seconds more at most for this work. If the work takes more time, raise `shutdown_timeout`.
 
 After a `fork`, the child has no thread of the SDK. If your app forks, call `init` in the child, and not in the parent.
 

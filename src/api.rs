@@ -14,10 +14,12 @@ use crate::event::{Breadcrumb, Event, EventId, Level, Mechanism, Message, User};
 use crate::options::Options;
 use crate::panic;
 use crate::scope::{Place, Scope, Scoped};
+use crate::transport::Wait;
 
 /// Starts the SDK. Keep the result until the end of `main`.
 ///
-/// The drop of the guard sends the queued events and waits for `shutdown_timeout` at most. A second call replaces the
+/// The drop of the guard sends the queued events. It waits for [`shutdown_timeout`](Options::shutdown_timeout), and 3
+/// seconds more at most while the SDK prepares the events. A second call replaces the
 /// client, and each guard closes its own client.
 ///
 /// With no URL or no key, the SDK writes one line to stderr and sends nothing. It never stops the app.
@@ -62,7 +64,7 @@ impl fmt::Debug for Guard {
 
 impl Drop for Guard {
     fn drop(&mut self) {
-        self.client.close(self.client.options().shutdown_timeout);
+        self.client.close(self.client.wait_at_the_end());
         client::remove(&self.client);
     }
 }
@@ -242,7 +244,7 @@ pub fn isolated<F: Future>(future: F) -> Scoped<F> {
 ///
 /// It stops the thread that calls it. In an `async` app, call it with `spawn_blocking`.
 pub fn flush(timeout: Duration) -> bool {
-    client::current().is_none_or(|client| client.flush(timeout))
+    client::current().is_none_or(|client| client.flush(Wait::exact(timeout)))
 }
 
 /// Sends the queued events, then stops the SDK. Returns `false` when the time is over.
@@ -252,7 +254,7 @@ pub fn close(timeout: Duration) -> bool {
     let Some(client) = client::current() else {
         return true;
     };
-    let is_done = client.close(timeout);
+    let is_done = client.close(Wait::exact(timeout));
     client::remove(&client);
     is_done
 }

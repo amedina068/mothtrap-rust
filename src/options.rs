@@ -56,7 +56,7 @@ pub enum RequestBody {
 ///     .environment("production")
 ///     .release(mothtrap::release!())
 ///     .tag("region", "mx")
-///     .shutdown_timeout(Duration::from_secs(8));
+///     .shutdown_timeout(Duration::from_secs(5));
 /// ```
 #[derive(Clone)]
 #[must_use = "give the options to `mothtrap::init`"]
@@ -137,7 +137,7 @@ impl Default for Options {
             in_app_exclude: Vec::new(),
             project_root: None,
             panic_hook: true,
-            shutdown_timeout: Duration::from_secs(5),
+            shutdown_timeout: Duration::from_secs(2),
             timeout: Duration::from_secs(5),
             max_retries: 3,
             max_retry_wait: Duration::from_secs(10),
@@ -419,10 +419,10 @@ impl Options {
         self
     }
 
-    /// The longest time that the drop of the guard waits to send the queued events. The default is 5 seconds.
+    /// The longest time that the drop of the guard waits to send the queued events. The default is 2 seconds.
     ///
-    /// The wait ends when the queue is empty, so an app with no queued event does not wait. With `Duration::ZERO`,
-    /// the guard never waits. With `panic = "abort"`, the panic hook has the same limit.
+    /// The time starts when the events are ready. While the SDK prepares them, the guard waits 3 seconds more at
+    /// most. With `Duration::ZERO`, the guard never waits. With `panic = "abort"`, the panic hook has the same limits.
     pub fn shutdown_timeout(mut self, timeout: Duration) -> Self {
         self.shutdown_timeout = timeout;
         self
@@ -585,7 +585,7 @@ mod tests {
         assert!(options.is_enabled() && !options.is_debug() && options.scrub && options.send_user_ip);
         assert_eq!(options.max_breadcrumbs, 50);
         assert_eq!(options.timeout, Duration::from_secs(5));
-        assert_eq!(options.shutdown_timeout, Duration::from_secs(5));
+        assert_eq!(options.shutdown_timeout, Duration::from_secs(2));
     }
 
     #[test]

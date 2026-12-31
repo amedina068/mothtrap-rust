@@ -22,6 +22,49 @@ use crate::stack::Stack;
 const BATCH_ITEMS: usize = 50;
 const BATCH_BYTES: usize = 1024 * 1024;
 const BATCH_TIME: Duration = Duration::from_secs(5);
+/// The time that the end of a process adds for the slow work before the send. The first stack trace of a process
+/// reads the debug information of the program, which can take 2 seconds (`PROTOCOL.md`, section 2).
+const PREPARE_TIME: Duration = Duration::from_secs(3);
+
+/// The longest wait for the queue.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Wait {
+    /// The time that counts only while the thread prepares events.
+    prepare: Duration,
+    /// The time for all the rest, for example the send.
+    send: Duration,
+}
+
+impl Wait {
+    /// A time that the app gives. It includes all the work.
+    pub(crate) fn exact(time: Duration) -> Self {
+        Self {
+            prepare: Duration::ZERO,
+            send: time,
+        }
+    }
+
+    /// The wait at the end of a process. With `Duration::ZERO`, there is no wait.
+    pub(crate) fn at_the_end(shutdown_timeout: Duration) -> Self {
+        Self {
+            prepare: if shutdown_timeout.is_zero() {
+                Duration::ZERO
+            } else {
+                PREPARE_TIME
+            },
+            send: shutdown_timeout,
+        }
+    }
+
+    /// The part of the wait that the time counts against now.
+    fn part(&mut self, is_sending: bool) -> &mut Duration {
+        if is_sending || self.prepare.is_zero() {
+            &mut self.send
+        } else {
+            &mut self.prepare
+        }
+    }
+}
 
 /// An event before the slow work: the names of the frames, the scrubber and `before_send`.
 #[derive(Debug)]
@@ -50,6 +93,7 @@ pub(super) struct Shared {
 }
 
 #[derive(Default)]
+#[expect(clippy::struct_excessive_bools, reason = "each flag changes alone")]
 struct Queue {
     jobs: VecDeque<Job>,
     /// The events in `jobs` and in the batch of the thread.
@@ -65,6 +109,8 @@ struct Queue {
     /// The cause of the last failed send.
     cause: Option<String>,
     is_running: bool,
+    /// The thread sends a batch, or waits between two requests. If not, it prepares the events.
+    is_sending: bool,
     is_closing: bool,
     is_stopped: bool,
 }
@@ -141,8 +187,15 @@ impl Shared {
         jobs.len()
     }
 
+    /// Starts the send. The end of the send is `finish`.
+    fn start_send(&self) {
+        lock(&self.queue).is_sending = true;
+        self.done.notify_all();
+    }
+
     fn finish(&self, count: usize, size: usize, taken: usize) {
         let mut queue = lock(&self.queue);
+        queue.is_sending = false;
         queue.finish(count, size);
         if taken > 0 {
             // Mothtrap is back. The log already has a line for each older loss.
@@ -287,32 +340,35 @@ impl Worker {
     }
 
     /// Sends the events of the queue now. Returns false when the time is over.
-    pub(crate) fn flush(&self, timeout: Duration) -> bool {
+    pub(crate) fn flush(&self, wait: Wait) -> bool {
         let mut queue = lock(&self.shared.queue);
         let target = queue.submitted;
         queue.flush_until = queue.flush_until.max(target);
         drop(queue);
         self.shared.work.notify_all();
-        self.wait_until(timeout, |queue| queue.finished >= target)
+        self.wait_until(wait, |queue| queue.finished >= target)
     }
 
-    fn wait_until(&self, timeout: Duration, is_done: impl Fn(&Queue) -> bool) -> bool {
-        let until = Instant::now().checked_add(timeout);
+    fn wait_until(&self, mut wait: Wait, is_done: impl Fn(&Queue) -> bool) -> bool {
+        let mut start = Instant::now();
         let mut queue = lock(&self.shared.queue);
         while !is_done(&queue) {
-            let left = until.map(|until| until.saturating_duration_since(Instant::now()));
-            if left == Some(Duration::ZERO) {
+            let left = wait.part(queue.is_sending);
+            if left.is_zero() {
                 return false;
             }
-            let result = self.shared.done.wait_timeout(queue, left.unwrap_or(BATCH_TIME));
+            let result = self.shared.done.wait_timeout(queue, (*left).min(BATCH_TIME));
             queue = result.unwrap_or_else(PoisonError::into_inner).0;
+            let now = Instant::now();
+            *left = left.saturating_sub(now - start);
+            start = now;
         }
         true
     }
 
     /// Sends the events of the queue, then stops the thread. During an outage pause it does not wait, because the
     /// SDK sends nothing. The events that did not go out give one line in the log.
-    pub(crate) fn close(&self, timeout: Duration) -> bool {
+    pub(crate) fn close(&self, wait: Wait) -> bool {
         let mut queue = lock(&self.shared.queue);
         if queue.is_stopped {
             return queue.pending == 0;
@@ -320,12 +376,12 @@ impl Worker {
         queue.is_closing = true;
         drop(queue);
         self.shared.work.notify_all();
-        let timeout = if self.state.is_paused() {
-            Duration::ZERO
+        let wait = if self.state.is_paused() {
+            Wait::exact(Duration::ZERO)
         } else {
-            timeout
+            wait
         };
-        let is_done = self.wait_until(timeout, |queue| queue.pending == 0);
+        let is_done = self.wait_until(wait, |queue| queue.pending == 0);
         let mut queue = lock(&self.shared.queue);
         queue.is_stopped = true;
         let count = std::mem::take(&mut queue.unsent);
@@ -375,6 +431,7 @@ fn run(shared: &Shared, machine: &mut Machine) {
                 };
                 match &*machine.output {
                     Output::Custom(transport) => {
+                        shared.start_send();
                         let is_sent = guarded(|| transport.send(id, &event)).is_some();
                         if !is_sent {
                             machine
@@ -406,6 +463,7 @@ fn run(shared: &Shared, machine: &mut Machine) {
 
 fn send(shared: &Shared, sender: &Sender, logger: &Logger, batch: &mut Batch) {
     let batch = std::mem::take(batch);
+    shared.start_send();
     let taken = guarded(|| sender.send(&batch.items, shared)).unwrap_or_else(|| {
         logger.problem("The send stopped because of an error in the SDK. The SDK dropped the events.");
         0
