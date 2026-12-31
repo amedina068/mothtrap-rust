@@ -32,7 +32,7 @@ If the server asks for a longer wait, the longer wait applies. The start of a pa
 
 ## The end of the process
 
-The drop of the guard waits for `shutdown_timeout` at most. The default is 2 seconds. The time starts when the events are ready. While the SDK prepares the events, the guard waits 3 seconds more at most. So the longest wait is 5 seconds by default. The wait ends when the queue is empty. With `Duration::ZERO`, or during a pause, the guard does not wait. If events are left, the SDK writes one line:
+The drop of the guard waits for `shutdown_timeout` at most. The default is 2 seconds. The time starts when the events are ready. While the SDK prepares the events, the guard waits 3 seconds more at most. So the longest wait is 5 seconds by default. The wait ends when the queue is empty. With `Duration::ZERO`, or during a pause, the guard does not wait. If your platform stops a process after less time, call `mothtrap::close(timeout)` at the end of `main`. If events are left, the SDK writes one line:
 
 ```text
 [mothtrap] The SDK stopped before it sent 3 events to errors.example.com. The cause is a timeout. The SDK does not send them later.
